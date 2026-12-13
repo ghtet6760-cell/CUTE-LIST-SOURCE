@@ -36,7 +36,7 @@ jobs:
           echo "Android SDK is ready"
 
       - name: Build APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace --info
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
