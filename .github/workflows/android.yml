@@ -28,17 +28,31 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Check Preinstalled Android SDK
+      - name: Check Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           test -d "$ANDROID_HOME/platforms/android-35"
           test -d "$ANDROID_HOME/build-tools/35.0.0"
-          echo "Android SDK is ready"
 
-      - name: Build APK
-        run: gradle assembleDebug --stacktrace --info
+      - name: Build APK and Save Log
+        id: build
+        shell: bash
+        run: |
+          set +e
+          gradle assembleDebug --stacktrace --info --console=plain 2>&1 | tee build.log
+          result=${PIPESTATUS[0]}
+          exit "$result"
+
+      - name: Upload Build Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PIXEL-VAULT-BUILD-LOG
+          path: build.log
+          if-no-files-found: warn
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: PIXEL-VAULT-debug-apk
