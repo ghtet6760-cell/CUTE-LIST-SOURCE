@@ -89,7 +89,7 @@ class MainActivity : Activity() {
         }
 
         val scroll = ScrollView(this).apply {
-            fillViewport = true
+            setFillViewport(true)
             isVerticalScrollBarEnabled = false
             addView(root)
         }
@@ -301,7 +301,7 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             setTextColor(white)
             textSize = 15f
-            singleLine = true
+            setSingleLine(true)
             inputType =
                 InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_VARIATION_PASSWORD
