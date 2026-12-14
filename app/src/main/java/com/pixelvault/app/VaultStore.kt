@@ -4,7 +4,11 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import javax.crypto.SecretKey
 
@@ -190,14 +194,24 @@ class VaultStore(context: Context) {
             )
         }
         val temp = File(root, "vault.json.part")
-        temp.writeText(JSONObject().put("covers", array).toString())
-        if (metadataFile.exists() && !metadataFile.delete()) {
+        try {
+            FileOutputStream(temp).use { output ->
+                output.write(JSONObject().put("covers", array).toString().toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
+            try {
+                Files.move(
+                    temp.toPath(),
+                    metadataFile.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), metadataFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (e: Exception) {
             temp.delete()
-            throw IllegalStateException("Could not update vault index")
-        }
-        if (!temp.renameTo(metadataFile)) {
-            temp.delete()
-            throw IllegalStateException("Could not finalize vault index")
+            throw IllegalStateException("Could not safely update vault index", e)
         }
     }
 
