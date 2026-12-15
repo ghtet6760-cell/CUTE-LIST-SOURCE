@@ -261,31 +261,38 @@ class MainActivity : Activity() {
     private fun showChat() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             setBackgroundColor(dark)
         }
-
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(
-            text("PRIVATE CHAT", 20f, gold, true),
-            LinearLayout.LayoutParams(0, dp(48), 1f)
-        )
-        header.addView(makeButton("BACK") { showVault() }, LinearLayout.LayoutParams(dp(84), dp(44)))
-        root.addView(header, params(dp(52)))
-        root.addView(
-            text("Messages are stored on this phone only", 11f, muted),
-            params(dp(28))
-        )
+        header.addView(text("PRIVATE CHAT", 20f, gold, true), LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(makeButton("BACK") { showVault() }, LinearLayout.LayoutParams(dp(82), dp(42)))
+        root.addView(header, params(dp(50)))
+
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = bg(card, 12, Color.rgb(75, 63, 35))
+        }
+        info.addView(text("●", 10f, gold, true), LinearLayout.LayoutParams(dp(18), dp(24)))
+        info.addView(TextView(this).apply {
+            text = "On-device chat • Not synced to another phone"
+            textSize = 11f
+            setTextColor(muted)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(info, params().apply { topMargin = dp(4); bottomMargin = dp(8) })
 
         val messageList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setPadding(dp(3), dp(8), dp(3), dp(8))
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
+            isVerticalScrollBarEnabled = false
             addView(messageList)
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -294,51 +301,62 @@ class MainActivity : Activity() {
             messageList.removeAllViews()
             val messages = chatStore.list()
             if (messages.isEmpty()) {
-                messageList.addView(
-                    text("No messages yet. Send your first message below.", 13f, muted),
-                    params(dp(90))
-                )
+                val empty = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(18), dp(26), dp(18), dp(26))
+                    background = bg(card, 16)
+                }
+                empty.addView(text("✦", 30f, gold, true), params(dp(44)))
+                empty.addView(text("Your private space", 16f, white, true), params(dp(34)))
+                empty.addView(text("Messages you send on this phone appear here.", 12f, muted), params(dp(42)))
+                messageList.addView(empty, params().apply { topMargin = dp(18) })
             }
             messages.forEach { message ->
+                val wrap = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.END
+                }
                 val bubble = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
-                    background = bg(card, 14, gold)
+                    setPadding(dp(13), dp(10), dp(13), dp(8))
+                    background = bg(Color.rgb(48, 40, 23), 16, gold)
                 }
-                bubble.addView(
-                    TextView(this).apply {
-                        text = message.body
-                        textSize = 15f
-                        setTextColor(white)
-                    },
-                    params()
-                )
+                bubble.addView(TextView(this).apply {
+                    text = message.body
+                    textSize = 15f
+                    setTextColor(white)
+                    setTextIsSelectable(true)
+                }, params())
                 val footer = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                val date = java.text.SimpleDateFormat(
-                    "dd MMM  HH:mm",
-                    java.util.Locale.getDefault()
-                ).format(java.util.Date(message.time))
-                footer.addView(
-                    text(date, 10f, muted),
-                    LinearLayout.LayoutParams(0, dp(24), 1f)
-                )
-                footer.addView(
-                    makeButton("DELETE") {
-                        chatStore.delete(message.id)
-                        refreshMessages()
-                    },
-                    LinearLayout.LayoutParams(dp(82), dp(36))
-                )
+                val date = java.text.SimpleDateFormat("dd MMM • HH:mm", java.util.Locale.getDefault())
+                    .format(java.util.Date(message.time))
+                footer.addView(text(date, 10f, muted), LinearLayout.LayoutParams(0, dp(22), 1f))
+                footer.addView(makeButton("⋮") {
+                    val options = arrayOf("Copy", "Delete")
+                    AlertDialog.Builder(this@MainActivity)
+                        .setItems(options) { _, which ->
+                            if (which == 0) {
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Message", message.body))
+                                toast("Copied")
+                            } else {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setMessage("Delete this message from this phone?")
+                                    .setNegativeButton("CANCEL", null)
+                                    .setPositiveButton("DELETE") { _, _ ->
+                                        chatStore.delete(message.id)
+                                        refreshMessages()
+                                    }.show()
+                            }
+                        }.show()
+                }, LinearLayout.LayoutParams(dp(42), dp(34)))
                 bubble.addView(footer)
-                messageList.addView(
-                    bubble,
-                    LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = dp(10)
-                    }
-                )
+                wrap.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { width = (resources.displayMetrics.widthPixels * 0.78f).toInt() })
+                messageList.addView(wrap, params().apply { bottomMargin = dp(9) })
             }
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
@@ -346,31 +364,30 @@ class MainActivity : Activity() {
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(5), dp(5), dp(5))
+            background = bg(card, 16, Color.rgb(75, 63, 35))
         }
         val input = EditText(this).apply {
             hint = "Write a message..."
             setHintTextColor(muted)
             setTextColor(white)
             textSize = 15f
-            maxLines = 3
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = bg(card, 12, gold)
+            minLines = 1
+            maxLines = 4
+            setPadding(dp(10), dp(8), dp(8), dp(8))
+            background = null
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
-        composer.addView(input, LinearLayout.LayoutParams(0, dp(52), 1f))
-        composer.addView(
-            makeButton("SEND") {
-                val message = input.text.toString()
-                if (message.isNotBlank()) {
-                    chatStore.send(message)
-                    input.text.clear()
-                    refreshMessages()
-                }
-            },
-            LinearLayout.LayoutParams(dp(82), dp(48)).apply {
-                leftMargin = dp(8)
+        composer.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        composer.addView(makeButton("SEND") {
+            val body = input.text.toString()
+            if (body.isNotBlank()) {
+                chatStore.send(body)
+                input.text.clear()
+                refreshMessages()
             }
-        )
-        root.addView(composer, params(dp(58)))
+        }, LinearLayout.LayoutParams(dp(76), dp(44)))
+        root.addView(composer, params().apply { topMargin = dp(8) })
         setContentView(root)
         refreshMessages()
     }
@@ -383,66 +400,106 @@ class MainActivity : Activity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             setBackgroundColor(dark)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(makeButton("BACK") { showVault() }, LinearLayout.LayoutParams(dp(86), dp(44)))
-        header.addView(text(cover.title, 18f, gold, true), LinearLayout.LayoutParams(0, dp(48), 1f))
-        header.addView(makeButton("LOCK") { showHome() }, LinearLayout.LayoutParams(dp(82), dp(44)))
-        root.addView(header, params(dp(52)))
+        header.addView(makeButton("BACK") { showVault() }, LinearLayout.LayoutParams(dp(78), dp(42)))
+        header.addView(text(cover.title, 17f, gold, true), LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(makeButton("LOCK") { showHome() }, LinearLayout.LayoutParams(dp(76), dp(42)))
+        root.addView(header, params(dp(50)))
+
         val image = ImageView(this).apply {
             setImageURI(Uri.fromFile(File(filesDir, "pixel_vault_data/covers/${cover.imageName}")))
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = bg(card, 16)
+            clipToOutline = true
         }
-        root.addView(image, params(dp(150)).apply { topMargin = dp(8) })
-        root.addView(makeButton("+ ADD VIDEO") {
-            replaceVideoId = null
-            pickerAction = PICK_ADD_VIDEO
-            openPicker("video/*")
-        }, params(dp(50)).apply { topMargin = dp(12) })
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cover.videos.forEachIndexed { index, video ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                background = bg(card, 12)
-            }
-            row.addView(text("${index + 1}. ${video.displayName}", 13f, white, true), params(dp(34)))
-            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            actions.addView(makeButton("PLAY") { playVideo(video) }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            actions.addView(makeButton("REPLACE") {
-                replaceVideoId = video.id
-                pickerAction = PICK_REPLACE_VIDEO
+        root.addView(image, params(dp(142)).apply { topMargin = dp(8) })
+
+        val summary = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        summary.addView(text("ENCRYPTED VIDEOS", 12f, muted, true), LinearLayout.LayoutParams(0, dp(36), 1f))
+        summary.addView(text("${cover.videos.size}/30", 12f, gold, true), LinearLayout.LayoutParams(dp(64), dp(36)))
+        root.addView(summary, params(dp(38)).apply { topMargin = dp(5) })
+        root.addView(makeButton("＋  ADD VIDEO") {
+            if (cover.videos.size >= 30) {
+                toast("This cover already has 30 videos")
+            } else {
+                replaceVideoId = null
+                pickerAction = PICK_ADD_VIDEO
                 openPicker("video/*")
-            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
-            actions.addView(makeButton("DELETE") {
+            }
+        }, params(dp(50)))
+
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (cover.videos.isEmpty()) {
+            val empty = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(22), dp(18), dp(22))
+                background = bg(card, 16, Color.rgb(65, 55, 34))
+            }
+            empty.addView(text("▣", 32f, gold, true), params(dp(46)))
+            empty.addView(text("No videos in this cover yet", 15f, white, true), params(dp(34)))
+            empty.addView(text("Add a video to keep an encrypted copy here.", 12f, muted), params(dp(34)))
+            list.addView(empty, params().apply { topMargin = dp(12) })
+        } else {
+            cover.videos.forEachIndexed { index, video ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = bg(card, 14, Color.rgb(65, 55, 34))
+                }
+                row.addView(text("${index + 1}. ${video.displayName}", 13f, white, true), params(dp(38)))
+                val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                actions.addView(makeButton("PLAY") { playVideo(video) }, LinearLayout.LayoutParams(0, dp(40), 1f))
+                actions.addView(makeButton("REPLACE") {
+                    replaceVideoId = video.id
+                    pickerAction = PICK_REPLACE_VIDEO
+                    openPicker("video/*")
+                }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(6) })
+                actions.addView(makeButton("DELETE") {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage("Delete this encrypted vault copy? The original Gallery file will not be deleted.")
+                        .setNegativeButton("CANCEL", null)
+                        .setPositiveButton("DELETE") { _, _ ->
+                            store.deleteVideo(coverId, video.id)
+                            showCover(coverId)
+                        }.show()
+                }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(6) })
+                row.addView(actions, params(dp(42)))
+                list.addView(row, params().apply { topMargin = dp(9) })
+            }
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            addView(list)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        val deleteCover = Button(this).apply {
+            text = "DELETE COVER"
+            textSize = 13f
+            isAllCaps = false
+            setTextColor(Color.rgb(255, 210, 210))
+            background = bg(Color.rgb(65, 25, 28), 12, Color.rgb(150, 65, 65))
+            setOnClickListener {
                 AlertDialog.Builder(this@MainActivity)
-                    .setMessage("Delete this encrypted vault copy? The original Gallery file will not be deleted.")
+                    .setMessage("Delete this cover and its encrypted vault videos? Original files stay untouched.")
                     .setNegativeButton("CANCEL", null)
                     .setPositiveButton("DELETE") { _, _ ->
-                        store.deleteVideo(coverId, video.id)
-                        showCover(coverId)
+                        store.deleteCover(coverId)
+                        showVault()
                     }.show()
-            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
-            row.addView(actions, params(dp(46)))
-            list.addView(row, params().apply { topMargin = dp(9) })
+            }
         }
-        if (cover.videos.isEmpty()) list.addView(text("No videos in this cover yet.", 13f, muted), params(dp(70)))
-        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12) })
-        root.addView(makeButton("DELETE COVER") {
-            AlertDialog.Builder(this)
-                .setMessage("Delete this cover and its encrypted vault videos? Original files stay untouched.")
-                .setNegativeButton("CANCEL", null)
-                .setPositiveButton("DELETE") { _, _ ->
-                    store.deleteCover(coverId)
-                    showVault()
-                }.show()
-        }, params(dp(46)).apply { topMargin = dp(10) })
+        root.addView(deleteCover, params(dp(46)).apply { topMargin = dp(8) })
         setContentView(root)
     }
 
