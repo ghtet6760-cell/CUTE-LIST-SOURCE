@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private val white = Color.WHITE
     private val prefs by lazy { getSharedPreferences("pixel_vault", MODE_PRIVATE) }
     private lateinit var store: VaultStore
+    private lateinit var chatStore: ChatStore
     private var vaultKey: SecretKey? = null
     private var selectedCoverId: String? = null
     private var replaceVideoId: String? = null
@@ -43,6 +44,7 @@ class MainActivity : Activity() {
         window.statusBarColor = dark
         window.navigationBarColor = dark
         store = VaultStore(this)
+        chatStore = ChatStore(this)
         cleanPlaybackCache()
         showHome()
     }
@@ -220,6 +222,9 @@ class MainActivity : Activity() {
             pickerAction = PICK_COVER
             openPicker("image/jpeg")
         }, params(dp(50)))
+        root.addView(makeButton("PRIVATE CHAT  •  OPEN MESSAGES") {
+            showChat()
+        }, params(dp(50)).apply { topMargin = dp(10) })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         store.listCovers().forEach { cover ->
             val item = LinearLayout(this).apply {
@@ -250,6 +255,124 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(list) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12) })
         setContentView(root)
+    }
+
+
+    private fun showChat() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setBackgroundColor(dark)
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            text("PRIVATE CHAT", 20f, gold, true),
+            LinearLayout.LayoutParams(0, dp(48), 1f)
+        )
+        header.addView(makeButton("BACK") { showVault() }, LinearLayout.LayoutParams(dp(84), dp(44)))
+        root.addView(header, params(dp(52)))
+        root.addView(
+            text("Messages are stored on this phone only", 11f, muted),
+            params(dp(28))
+        )
+
+        val messageList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(messageList)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        fun refreshMessages() {
+            messageList.removeAllViews()
+            val messages = chatStore.list()
+            if (messages.isEmpty()) {
+                messageList.addView(
+                    text("No messages yet. Send your first message below.", 13f, muted),
+                    params(dp(90))
+                )
+            }
+            messages.forEach { message ->
+                val bubble = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    background = bg(card, 14, gold)
+                }
+                bubble.addView(
+                    TextView(this).apply {
+                        text = message.body
+                        textSize = 15f
+                        setTextColor(white)
+                    },
+                    params()
+                )
+                val footer = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val date = java.text.SimpleDateFormat(
+                    "dd MMM  HH:mm",
+                    java.util.Locale.getDefault()
+                ).format(java.util.Date(message.time))
+                footer.addView(
+                    text(date, 10f, muted),
+                    LinearLayout.LayoutParams(0, dp(24), 1f)
+                )
+                footer.addView(
+                    makeButton("DELETE") {
+                        chatStore.delete(message.id)
+                        refreshMessages()
+                    },
+                    LinearLayout.LayoutParams(dp(82), dp(36))
+                )
+                bubble.addView(footer)
+                messageList.addView(
+                    bubble,
+                    LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(10)
+                    }
+                )
+            }
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val input = EditText(this).apply {
+            hint = "Write a message..."
+            setHintTextColor(muted)
+            setTextColor(white)
+            textSize = 15f
+            maxLines = 3
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = bg(card, 12, gold)
+        }
+        composer.addView(input, LinearLayout.LayoutParams(0, dp(52), 1f))
+        composer.addView(
+            makeButton("SEND") {
+                val message = input.text.toString()
+                if (message.isNotBlank()) {
+                    chatStore.send(message)
+                    input.text.clear()
+                    refreshMessages()
+                }
+            },
+            LinearLayout.LayoutParams(dp(82), dp(48)).apply {
+                leftMargin = dp(8)
+            }
+        )
+        root.addView(composer, params(dp(58)))
+        setContentView(root)
+        refreshMessages()
     }
 
     private fun showCover(coverId: String) {
