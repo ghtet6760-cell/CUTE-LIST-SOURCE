@@ -1,5 +1,5 @@
 -- PIXEL VAULT shared-device chat foundation
--- Run in Supabase SQL Editor while signed in as project owner.
+-- Apply through the GitHub Actions workflow: PIXEL VAULT Supabase Database Setup.
 -- This schema deliberately requires Supabase Auth; do not disable RLS.
 
 create table if not exists public.pv_devices (
