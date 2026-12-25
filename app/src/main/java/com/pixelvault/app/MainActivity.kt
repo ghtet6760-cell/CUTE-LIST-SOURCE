@@ -280,7 +280,7 @@ class MainActivity : Activity() {
         }
         info.addView(text("●", 10f, gold, true), LinearLayout.LayoutParams(dp(18), dp(24)))
         info.addView(TextView(this).apply {
-            text = "On-device chat • Not synced to another phone"
+            text = "LOCAL CHAT • This phone only — cloud sync is not connected"
             textSize = 11f
             setTextColor(muted)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -309,7 +309,7 @@ class MainActivity : Activity() {
                 }
                 empty.addView(text("✦", 30f, gold, true), params(dp(44)))
                 empty.addView(text("Your private space", 16f, white, true), params(dp(34)))
-                empty.addView(text("Messages you send on this phone appear here.", 12f, muted), params(dp(42)))
+                empty.addView(text("Start a private note or message. This conversation is stored on this device only.", 12f, muted), params(dp(54)))
                 messageList.addView(empty, params().apply { topMargin = dp(18) })
             }
             messages.forEach { message ->
@@ -338,6 +338,7 @@ class MainActivity : Activity() {
                 footer.addView(makeButton("⋮") {
                     val options = arrayOf("Copy", "Delete")
                     AlertDialog.Builder(this@MainActivity)
+                        .setTitle("MESSAGE OPTIONS")
                         .setItems(options) { _, which ->
                             if (which == 0) {
                                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
