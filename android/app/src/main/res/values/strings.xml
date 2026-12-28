@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CUTE LISTS</string>
+    <string name="title_activity_main">CUTE LISTS</string>
+    <string name="package_name">com.pixelvault.app</string>
+    <string name="custom_url_scheme">com.pixelvault.app</string>
+</resources>
