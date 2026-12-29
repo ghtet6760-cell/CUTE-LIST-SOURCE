@@ -74,6 +74,7 @@ export default function App() {
   const photoCaptureRef = useRef(null);
   const videoCaptureRef = useRef(null);
   const avatarRef = useRef(null);
+  const avatarCameraRef = useRef(null);
   const [videos, setVideos] = useState([]);
   const [videoBusy, setVideoBusy] = useState(false);
   const [activeVideo, setActiveVideo] = useState(null);
@@ -112,6 +113,9 @@ export default function App() {
   const [displayNameDraft, setDisplayNameDraft] = useState('');
   const [storageInfo, setStorageInfo] = useState(null);
   const [callUi, setCallUi] = useState(null);
+  const [callMuted, setCallMuted] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
+  const [callSeconds, setCallSeconds] = useState(0);
   const [incomingCall, setIncomingCall] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [localStream, setLocalStream] = useState(null);
@@ -410,6 +414,30 @@ export default function App() {
     }
   }, [localStream, remoteStream, callUi]);
 
+  useEffect(() => {
+    if (!callUi || callUi.status !== 'connected') {
+      setCallSeconds(0);
+      return;
+    }
+    const started = callUi.startedAt || Date.now();
+    const update = () => setCallSeconds(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [callUi?.id, callUi?.status, callUi?.startedAt]);
+
+  function toggleCallMute() {
+    const next = !callMuted;
+    localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next; });
+    setCallMuted(next);
+  }
+
+  function toggleCallCamera() {
+    const next = !cameraOff;
+    localStreamRef.current?.getVideoTracks().forEach(track => { track.enabled = !next; });
+    setCameraOff(next);
+  }
+
   function clearCallResources() {
     callUnsubsRef.current.forEach(fn => {
       try { fn(); } catch {}
@@ -427,6 +455,9 @@ export default function App() {
     setLocalStream(null);
     setRemoteStream(null);
     setCallUi(null);
+    setCallMuted(false);
+    setCameraOff(false);
+    setCallSeconds(0);
   }
 
   async function addOrQueueIceCandidate(pc, candidateData) {
@@ -527,7 +558,7 @@ export default function App() {
                 console.error('Queued ICE candidate:', iceError);
               }
             }
-            setCallUi(v => v ? { ...v, status: 'connected' } : v);
+            setCallUi(v => v ? { ...v, status: 'connected', startedAt: Date.now() } : v);
           } catch (e) { console.error('Apply answer:', e); }
         }
         if (data.status === 'ended' || data.status === 'rejected') {
@@ -609,9 +640,18 @@ export default function App() {
         id: call.id,
         type: call.type,
         status: 'connected',
+        startedAt: Date.now(),
         peerName: call.callerName || 'Friend',
         role: 'callee'
       });
+      callUnsubsRef.current.push(onSnapshot(callRef, snap => {
+        if (!snap.exists()) return;
+        const status = snap.data().status;
+        if (status === 'ended' || status === 'rejected') {
+          notify(status === 'rejected' ? 'Call declined' : 'Call ended');
+          clearCallResources();
+        }
+      }));
       setIncomingCall(null);
     } catch (e) {
       console.error('Accept call:', e);
@@ -893,25 +933,35 @@ export default function App() {
   }
 
   async function addVideo(e) {
-    const files = [...(e.target.files || [])].filter(f => f.type.startsWith('video/'));
+    const files = [...(e.target.files || [])].filter(f =>
+      f.type.startsWith('image/') || f.type.startsWith('video/')
+    );
     if (!files.length) return;
     setVideoBusy(true);
     try {
       for (const file of files) {
-        const item = { id: uid(), name: file.name, size: file.size, type: file.type, createdAt: Date.now(), blob: file };
+        const item = {
+          id: uid(), name: file.name, size: file.size,
+          type: file.type, createdAt: Date.now(), blob: file
+        };
         await mediaAction('put', item);
         setVideos(v => [{ ...item, url: URL.createObjectURL(file) }, ...v]);
       }
-      notify(`${files.length} video saved on this device`);
-    } catch { notify('Could not save video. Check device storage permission.'); }
-    setVideoBusy(false); e.target.value = '';
+      notify(`${files.length} photo/video saved on this device`);
+    } catch (error) {
+      console.error('Vault import failed:', error);
+      notify('Could not save media. Check device storage.');
+    }
+    setVideoBusy(false);
+    e.target.value = '';
   }
+
   async function removeVideo(v) {
     await mediaAction('delete', v.id);
     URL.revokeObjectURL(v.url);
     setVideos(p => p.filter(x => x.id !== v.id));
     if (activeVideo?.id === v.id) setActiveVideo(null);
-    notify('Video removed');
+    notify('Media removed');
   }
   function copyCode() { navigator.clipboard?.writeText(friendCode).then(() => notify('Friend code copied')).catch(() => notify(`Your code: ${friendCode}`)); }
   async function requestFriend() {
@@ -955,6 +1005,45 @@ export default function App() {
     } catch (error) {
       console.error('Friend request failed:', error);
       notify('Could not send request. Check connection and Rules.');
+    }
+  }
+
+  async function requestMemberFriend() {
+    const targetUid = viewedProfile?.uid;
+    if (!user?.uid || !targetUid || targetUid === user.uid) return;
+
+    if (friends.some(f => f.uid === targetUid)) {
+      notify('Already friends with this member');
+      return;
+    }
+
+    try {
+      const targetSnap = await getDoc(doc(db, 'publicProfiles', targetUid));
+      if (!targetSnap.exists()) {
+        notify('Member profile is unavailable');
+        return;
+      }
+
+      const target = targetSnap.data();
+      if (!target.friendCode) {
+        notify('This member has no friend code yet');
+        return;
+      }
+
+      await addDoc(collection(db, 'friendRequests'), {
+        fromUid: user.uid,
+        toUid: targetUid,
+        fromCode: friendCode,
+        toCode: target.friendCode,
+        fromName: user.displayName || user.email || 'CUTE USER',
+        status: 'pending',
+        createdAt: Date.now()
+      });
+
+      notify('Friend request sent');
+    } catch (error) {
+      console.error('Member friend request failed:', error);
+      notify('Could not send friend request: ' + (error.code || error.message));
     }
   }
 
@@ -1367,7 +1456,55 @@ export default function App() {
         {posts.filter(p=>p.privacy===tab).length===0 && <div className="empty"><ImageIcon size={30}/><b>Your {tab.toLowerCase()} feed is waiting</b><small>Create your first post.</small></div>}
       </>}
       {page === 'Explore' && <><h1>Find <span>Friends</span></h1><div className="panel codepanel"><div className="paneltitle"><UserPlus/><div><b>Your Friend Code</b><small>Share this code with people you know</small></div></div><div className="codebox"><strong>{friendCode}</strong><button onClick={copyCode}><Copy size={16}/> Copy</button></div><p className="hint">Your unique online friend code. Share it with friends to connect.</p></div><div className="panel"><h3>Join a Friend</h3><p>Enter their invite code to create a friend request.</p><div className="inlineform"><input value={code} onChange={e=>setCode(e.target.value)} placeholder="Enter friend code"/><button onClick={requestFriend}><Send size={16}/></button></div></div><div className="sectionhead"><h2>Friend Requests</h2><span className="count">{friendRequests.length}</span></div>{friendRequests.map(r=><div className="friendrow" key={r.id}><div className="avatar">{r.name.slice(0,2).toUpperCase()}</div><div className="grow"><b>{r.name}</b><small>{r.code} · {r.status}</small></div><button className="tinybtn" onClick={()=>acceptFriendRequest(r)}>Accept</button><button className="tinyicon" onClick={()=>rejectFriendRequest(r)}><X size={16}/></button></div>)}</>}
-      {page === 'Vault' && <><h1>Video <span>Vault</span></h1><p className="muted">Your personal media library · Saved on this device</p><label className="upload"><Upload size={26}/><b>{videoBusy?'Saving videos...':'Import Videos'}</b><small>Choose videos from your phone. They remain after closing the app.</small><input type="file" accept="video/*" multiple onChange={addVideo} disabled={videoBusy}/></label><div className="sectionhead"><h2>Your Videos</h2><span className="count">{videos.length}</span></div>{videos.map(v=><div className="videoitem" key={v.id}><div className="fileicon"><FileVideo size={20}/></div><div className="grow"><b>{v.name}</b><small>{(v.size/1024/1024).toFixed(1)} MB</small></div><button className="tinyicon" onClick={()=>setActiveVideo(v)} title="Play"><Play size={18}/></button><button className="tinyicon danger" onClick={()=>removeVideo(v)} title="Delete"><Trash2 size={18}/></button></div>)}{videos.length===0&&<div className="empty"><Video size={30}/><b>Your vault is empty</b><small>Import a video to get started.</small></div>}{activeVideo&&<div className="overlay" onClick={()=>setActiveVideo(null)}><div className="modal videomodal" onClick={e=>e.stopPropagation()}><div className="modalhead"><b>{activeVideo.name}</b><button className="tinyicon" onClick={()=>setActiveVideo(null)}><X/></button></div><video ref={videoRef} src={activeVideo.url} controls autoPlay playsInline className="player"/><button className="secondary" onClick={()=>{const a=document.createElement('a');a.href=activeVideo.url;a.download=activeVideo.name;a.click();}}><Download size={16}/> Export Video</button></div></div>}</>}
+      {page === 'Vault' && <>
+        <h1>Media <span>Vault</span></h1>
+        <p className="muted">Your private photo and video library · Saved on this device</p>
+        <label className="upload">
+          <Upload size={26}/>
+          <b>{videoBusy ? 'Saving media...' : 'Import Photos & Videos'}</b>
+          <small>Choose photos or videos. Local copies remain inside this app.</small>
+          <input type="file" accept="image/*,video/*" multiple onChange={addVideo} disabled={videoBusy}/>
+        </label>
+        <div className="sectionhead">
+          <h2>Your Media</h2><span className="count">{videos.length}</span>
+        </div>
+        {videos.map(v => <div className="videoitem" key={v.id}>
+          <div className="fileicon">
+            {v.type?.startsWith('image/') ? <ImageIcon size={20}/> : <FileVideo size={20}/>}
+          </div>
+          <div className="grow">
+            <b>{v.name}</b>
+            <small>{v.type?.startsWith('image/') ? 'Photo' : 'Video'} · {(v.size/1024/1024).toFixed(1)} MB</small>
+          </div>
+          <button className="tinyicon" onClick={() => setActiveVideo(v)} title="Open">
+            <Play size={18}/>
+          </button>
+          <button className="tinyicon danger" onClick={() => removeVideo(v)} title="Delete">
+            <Trash2 size={18}/>
+          </button>
+        </div>)}
+        {videos.length === 0 && <div className="empty">
+          <ImageIcon size={30}/><b>Your vault is empty</b>
+          <small>Import a photo or video to get started.</small>
+        </div>}
+        {activeVideo && <div className="overlay" onClick={() => setActiveVideo(null)}>
+          <div className="modal videomodal" onClick={e => e.stopPropagation()}>
+            <div className="modalhead">
+              <b>{activeVideo.name}</b>
+              <button className="tinyicon" onClick={() => setActiveVideo(null)}><X/></button>
+            </div>
+            {activeVideo.type?.startsWith('image/')
+              ? <img src={activeVideo.url} alt={activeVideo.name} className="player"/>
+              : <video ref={videoRef} src={activeVideo.url} controls autoPlay playsInline className="player"/>}
+            <button className="secondary" onClick={() => {
+              const a = document.createElement('a');
+              a.href = activeVideo.url;
+              a.download = activeVideo.name;
+              a.click();
+            }}><Download size={16}/> Export Media</button>
+          </div>
+        </div>}
+      </>}
       {page === 'Chat' && <><div className="chatheading"><div><div className="eyebrow">PRIVATE MESSAGING</div><h1>Pixel <span>Chat</span></h1></div><button className="roundaction" onClick={()=>setShowNewChat(true)}><Plus/></button></div><div className={`chatlayout ${chatOpen ? 'chat-open' : ''}`}><aside className="chatlist"><div className="chatlisthead"><b>Messages</b><span>{conversations.length}</span></div><div className="chatsearch"><Search size={16}/><input placeholder="Search chats" onChange={e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('.chatrow').forEach(el=>el.style.display=el.dataset.name.includes(q)?'flex':'none');}}/></div>{conversations.map(c=><button key={c.id} data-name={c.name.toLowerCase()} className={`chatrow ${activeChat===c.id?'chosen':''}`} onClick={()=>{setActiveChat(c.id);setChatOpen(true);}}><div className="chatavatar">{c.initials}</div><div className="chatrowtext"><b>{c.name}</b><small>{c.preview}</small></div><span className="chatstatus"/></button>)}</aside><section className="chatwindow"><div className="chatwinhead"><button className="chatback" onClick={()=>setChatOpen(false)} aria-label="Back to chats"><ChevronLeft size={19}/></button><div className="chatavatar">{activeConversation?.initials||'PV'}</div><div className="grow"><b>{activeConversation?.name}</b><small><span className="statusdot"/> {activeConversation?.online ? 'Online chat' : 'Local demo chat'}</small></div><button className="tinyicon" onClick={()=>startCall('audio')}><Phone size={17}/></button><button className="tinyicon" onClick={()=>startCall('video')}><VideoIcon size={18}/></button></div><div className="messages" key={activeChat}>{currentMessages.length===0&&<div className="chatempty"><div className="chatemptyicon"><Lock/></div><b>This is the beginning</b><small>Send a message to start this conversation.</small></div>}{currentMessages.map(m=><div className={`message ${m.mine?'mine':''}`} key={m.id}><div className="bubble">
           {m.sticker && <div className="chat-sticker">{m.sticker}</div>}
           {(m.gifId ? savedGifs.find(g => g.id === m.gifId)?.url : m.gif) ? <img src={m.gifId ? savedGifs.find(g => g.id === m.gifId)?.url : m.gif} className="chat-gif" alt="GIF message"/> : null}
@@ -1390,7 +1527,7 @@ export default function App() {
           <div className="stats">
             <div><b>{posts.filter(x=>x.ownerUid===viewedProfile.uid).length}</b><small>Posts</small></div>
           </div>
-          {viewedProfile.uid!==user?.uid && <button className="secondary" onClick={()=>{setPage('Explore');notify('Find this member in Friends to start a chat');}}>Find / Add Friend</button>}
+          {viewedProfile.uid!==user?.uid && <button className="secondary" onClick={requestMemberFriend}>＋ Add Friend</button>}
         </div>
         <h2 className="section-title">Posts</h2>
         {posts.filter(x=>x.ownerUid===viewedProfile.uid).map(p=><article className="post" key={p.id}>
@@ -1400,7 +1537,7 @@ export default function App() {
         {posts.filter(x=>x.ownerUid===viewedProfile.uid).length===0 && <div className="panel muted">No posts yet.</div>}
       </>}
 
-      {page === 'Profile' && <><h1>Your <span>Profile</span></h1><div className="profile"><button className="bigavatar profile-photo-button" onClick={() => avatarRef.current?.click()}>{profilePhoto ? <img src={profilePhoto} alt="Profile"/> : "PV"}<span>EDIT PHOTO</span></button><input ref={avatarRef} type="file" accept="image/*" hidden onChange={e=>chooseProfilePhoto(e.target.files?.[0])}/><h2>{user.displayName || "CUTE USER"}</h2><p className="muted">{user.email}</p><div className="stats"><div><b>{posts.length}</b><small>Posts</small></div><div><b>{friends.length}</b><small>Friends</small></div><div><b>{videos.length}</b><small>Videos</small></div></div></div><button className="secondary" onClick={() => signOut(auth)}>Sign Out</button><button className="panel settingsrow" onClick={() => openSettings('Account')}><Settings/> Account Settings <ChevronLeft/></button><button className="panel settingsrow" onClick={() => openSettings('Privacy')}><Shield/> Privacy & Security <ChevronLeft/></button><button className="panel settingsrow" onClick={() => openSettings('Storage')}><Lock/> Local data & storage <ChevronLeft/></button></>}
+      {page === 'Profile' && <><h1>Your <span>Profile</span></h1><div className="profile"><button className="bigavatar profile-photo-button" onClick={() => avatarRef.current?.click()}>{profilePhoto ? <img src={profilePhoto} alt="Profile"/> : "PV"}<span>EDIT PHOTO</span></button><input ref={avatarRef} type="file" accept="image/*" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><input ref={avatarCameraRef} type="file" accept="image/*" capture="user" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><div className="profile-photo-actions"><button className="secondary" onClick={()=>avatarRef.current?.click()}>Gallery</button><button className="secondary" onClick={()=>avatarCameraRef.current?.click()}>Take Photo</button></div><h2>{user.displayName || "CUTE USER"}</h2><p className="muted">{user.email}</p><div className="stats"><div><b>{posts.length}</b><small>Posts</small></div><div><b>{friends.length}</b><small>Friends</small></div><div><b>{videos.length}</b><small>Videos</small></div></div></div><button className="secondary" onClick={() => signOut(auth)}>Sign Out</button><button className="panel settingsrow" onClick={() => openSettings('Account')}><Settings/> Account Settings <ChevronLeft/></button><button className="panel settingsrow" onClick={() => openSettings('Privacy')}><Shield/> Privacy & Security <ChevronLeft/></button><button className="panel settingsrow" onClick={() => openSettings('Storage')}><Lock/> Local data & storage <ChevronLeft/></button></>}
 
     {incomingCall && <div className="overlay"><div className="modal">
       <div className="modalhead"><h2>Incoming {incomingCall.type === 'video' ? 'Video' : 'Voice'} Call</h2></div>
@@ -1412,13 +1549,19 @@ export default function App() {
     </div></div>}
     {callUi && <div className="overlay call-overlay"><div className="modal call-modal">
       <div className="modalhead"><b>{callUi.type === 'video' ? 'Video Call' : 'Voice Call'} · {callUi.peerName}</b></div>
-      <p>{callUi.status === 'ringing' ? 'Calling…' : 'Connected'}</p>
+      <p>{callUi.status === 'ringing'
+        ? 'Calling…'
+        : `${Math.floor(callSeconds / 60).toString().padStart(2, '0')}:${(callSeconds % 60).toString().padStart(2, '0')}`}</p>
       {callUi.type === 'video' && <div className="call-videos">
         <video ref={remoteCallVideoRef} autoPlay playsInline className="remote-call-video"/>
         <video ref={localCallVideoRef} autoPlay muted playsInline className="local-call-video"/>
       </div>}
       {callUi.type === 'audio' && <audio ref={remoteCallVideoRef} autoPlay/>}
-      <button className="primary danger" onClick={endCall}>End Call</button>
+      <div className="call-controls">
+        <button className="secondary" onClick={toggleCallMute}>{callMuted ? 'Unmute' : 'Mute'}</button>
+        {callUi.type === 'video' && <button className="secondary" onClick={toggleCallCamera}>{cameraOff ? 'Camera On' : 'Camera Off'}</button>}
+        <button className="primary danger" onClick={endCall}>End Call</button>
+      </div>
     </div></div>}
 
     </main>
