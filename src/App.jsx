@@ -275,7 +275,8 @@ export default function App() {
       const stop = onSnapshot(
         query(
           collection(db, 'posts'),
-          where('ownerUid', '==', friend.uid)
+          where('ownerUid', '==', friend.uid),
+          where('privacy', 'in', ['Public', 'Friends Only'])
         ),
         snap => {
           friendPosts.set(
