@@ -216,3 +216,13 @@ main{padding-bottom:125px}
 .bottom .bottom-create small{font-weight:850;color:white}
 .empty{padding:35px 18px!important;border-radius:20px!important;background:linear-gradient(145deg,#21152e,#100b18)!important}
 @media(max-width:380px){.hero{padding:23px 18px!important}.hero h1{font-size:36px!important}.bottom .bottom-create{flex-basis:52px;width:52px}}
+
+
+/* CUTE LISTS member profile navigation */
+.profile-link{border:0;cursor:pointer;padding:0;flex:0 0 auto}
+.post-author-link{border:0;background:transparent;color:inherit;font:inherit;font-weight:700;padding:0;cursor:pointer;text-align:left}
+.post-author-link:hover{color:#c4a5ff}
+.member-profile{margin:18px 0;padding:24px;border:1px solid rgba(168,112,255,.28);border-radius:24px;background:linear-gradient(145deg,rgba(91,42,150,.18),rgba(15,12,24,.92));text-align:center}
+.member-profile .bigavatar{margin:0 auto 12px}
+.pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.pagehead .eyebrow{font-size:11px;letter-spacing:2px;color:#b68cff}
