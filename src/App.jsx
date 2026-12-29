@@ -110,6 +110,7 @@ export default function App() {
   const [gifBusy, setGifBusy] = useState(false);
   const [chatActionId, setChatActionId] = useState(null);
   const [settingsModal, setSettingsModal] = useState('');
+  const [appearance, setAppearance] = useState(() => read('cute_appearance', 'dark'));
   const [displayNameDraft, setDisplayNameDraft] = useState('');
   const [storageInfo, setStorageInfo] = useState(null);
   const [callUi, setCallUi] = useState(null);
@@ -388,6 +389,12 @@ export default function App() {
       error => console.error('Online chat list:', error)
     );
   }, [user?.uid, friends]);
+
+
+  useEffect(() => {
+    document.documentElement.dataset.cuteTheme = appearance;
+    save('cute_appearance', appearance);
+  }, [appearance]);
 
   const nav = [['Home', Home], ['Explore', Search], ['Vault', Video], ['Chat', MessageCircle], ['Profile', User]];
   const activeConversation = conversations.find(c => c.id === activeChat) || conversations[0];
@@ -1537,7 +1544,14 @@ export default function App() {
         {posts.filter(x=>x.ownerUid===viewedProfile.uid).length===0 && <div className="panel muted">No posts yet.</div>}
       </>}
 
-      {page === 'Profile' && <><h1>Your <span>Profile</span></h1><div className="profile"><button className="bigavatar profile-photo-button" onClick={() => avatarRef.current?.click()}>{profilePhoto ? <img src={profilePhoto} alt="Profile"/> : "PV"}<span>EDIT PHOTO</span></button><input ref={avatarRef} type="file" accept="image/*" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><input ref={avatarCameraRef} type="file" accept="image/*" capture="user" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><div className="profile-photo-actions"><button className="secondary" onClick={()=>avatarRef.current?.click()}>Gallery</button><button className="secondary" onClick={()=>avatarCameraRef.current?.click()}>Take Photo</button></div><h2>{user.displayName || "CUTE USER"}</h2><p className="muted">{user.email}</p><div className="stats"><div><b>{posts.length}</b><small>Posts</small></div><div><b>{friends.length}</b><small>Friends</small></div><div><b>{videos.length}</b><small>Videos</small></div></div></div><button className="secondary" onClick={() => signOut(auth)}>Sign Out</button><button className="panel settingsrow" onClick={() => openSettings('Account')}><Settings/> Account Settings <ChevronLeft/></button><button className="panel settingsrow" onClick={() => openSettings('Privacy')}><Shield/> Privacy & Security <ChevronLeft/></button><button className="panel settingsrow" onClick={() => openSettings('Storage')}><Lock/> Local data & storage <ChevronLeft/></button></>}
+      {page === 'Profile' && <><h1>Your <span>Profile</span></h1><div className="profile"><button className="bigavatar profile-photo-button" onClick={() => avatarRef.current?.click()}>{profilePhoto ? <img src={profilePhoto} alt="Profile"/> : "PV"}<span>EDIT PHOTO</span></button><input ref={avatarRef} type="file" accept="image/*" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><input ref={avatarCameraRef} type="file" accept="image/*" capture="user" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><div className="profile-photo-actions"><button className="secondary" onClick={()=>avatarRef.current?.click()}>Gallery</button><button className="secondary" onClick={()=>avatarCameraRef.current?.click()}>Take Photo</button></div><h2>{user.displayName || "CUTE USER"}</h2><p className="muted">{user.email}</p><div className="stats"><div><b>{posts.length}</b><small>Posts</small></div><div><b>{friends.length}</b><small>Friends</small></div><div><b>{videos.length}</b><small>Videos</small></div></div></div><button className="secondary" onClick={() => signOut(auth)}>Sign Out</button><section className="settings-section">
+        <div className="settings-heading">PERSONALIZE YOUR EXPERIENCE</div>
+        <button className="panel settingsrow" onClick={() => openSettings('Account')}><Settings size={20}/><span><b>Account Settings</b><small>Manage your profile and display name</small></span><ChevronLeft size={18}/></button>
+        <button className="panel settingsrow" onClick={() => openSettings('Appearance')}><Sparkles size={20}/><span><b>Appearance</b><small>Choose your app theme</small></span><ChevronLeft size={18}/></button>
+        <button className="panel settingsrow" onClick={() => openSettings('Privacy')}><Shield size={20}/><span><b>Privacy & Security</b><small>Control your post privacy</small></span><ChevronLeft size={18}/></button>
+        <button className="panel settingsrow" onClick={() => openSettings('Storage')}><Lock size={20}/><span><b>Storage & Media</b><small>Review locally saved media</small></span><ChevronLeft size={18}/></button>
+        <button className="panel settingsrow" onClick={() => openSettings('About')}><MessageCircle size={20}/><span><b>About CUTE LISTS</b><small>App information and feature notes</small></span><ChevronLeft size={18}/></button>
+      </section></>}
 
     {incomingCall && <div className="overlay"><div className="modal">
       <div className="modalhead"><h2>Incoming {incomingCall.type === 'video' ? 'Video' : 'Voice'} Call</h2></div>
@@ -1572,7 +1586,7 @@ export default function App() {
     {settingsModal && <div className="overlay">
       <div className="modal">
         <div className="modalhead">
-          <h2>{settingsModal === 'Account' ? '⚙️ Account Settings' : settingsModal === 'Privacy' ? '🛡️ Privacy & Security' : '💾 Local Data & Storage'}</h2>
+          <h2>{settingsModal === 'Account' ? '⚙️ Account Settings' : settingsModal === 'Appearance' ? '✨ Appearance' : settingsModal === 'Privacy' ? '🛡️ Privacy & Security' : settingsModal === 'About' ? '💜 About CUTE LISTS' : '💾 Storage & Media'}</h2>
           <button className="tinyicon" onClick={() => setSettingsModal('')}><X/></button>
         </div>
         {settingsModal === 'Account' && <>
@@ -1580,6 +1594,20 @@ export default function App() {
           <input className="fullinput" value={displayNameDraft} maxLength={40} onChange={e=>setDisplayNameDraft(e.target.value)} placeholder="Your display name"/>
           <p className="muted">{user.email}</p>
           <button className="primary" onClick={saveAccountSettings}>Save Changes</button>
+        </>}
+        {settingsModal === 'Appearance' && <>
+          <p className="muted">Choose the visual theme for CUTE LISTS on this device.</p>
+          <div className="appearance-options">
+            <button className={appearance === 'dark' ? 'appearance-choice active' : 'appearance-choice'} onClick={() => { setAppearance('dark'); save('cute_appearance', 'dark'); document.documentElement.dataset.cuteTheme = 'dark'; }}>
+              <span className="theme-preview theme-dark">◐</span>
+              <b>Dark Purple</b><small>Black · Neon Purple</small>
+            </button>
+            <button className={appearance === 'light' ? 'appearance-choice active' : 'appearance-choice'} onClick={() => { setAppearance('light'); save('cute_appearance', 'light'); document.documentElement.dataset.cuteTheme = 'light'; }}>
+              <span className="theme-preview theme-light">☀</span>
+              <b>Light</b><small>Bright · Soft Purple</small>
+            </button>
+          </div>
+          <p className="muted">Theme preference is saved on this phone.</p>
         </>}
         {settingsModal === 'Privacy' && <>
           <p>Choose the default privacy for new posts.</p>
@@ -1590,6 +1618,12 @@ export default function App() {
           </select>
           <p className="muted">This setting applies to posts you create on this device. It does not change existing posts or provide server-side access control.</p>
           <button className="primary" onClick={()=>{setSettingsModal('');notify('Default post privacy updated');}}>Save Privacy</button>
+        </>}
+        {settingsModal === 'About' && <>
+          <div className="about-brand"><span>💜</span><h3>CUTE LISTS</h3><small>YOUR PRIVATE SOCIAL SPACE</small></div>
+          <div className="about-item"><b>Version</b><span>1.0 · Development build</span></div>
+          <div className="about-item"><b>Account</b><span>{user?.email || 'Not signed in'}</span></div>
+          <p className="muted">Chat attachments and Vault media are stored locally on this device. Cross-device media sync and reliable calls may require additional backend services. Some features still need real-device testing.</p>
         </>}
         {settingsModal === 'Storage' && <>
           <p className="muted">Media saved locally on this device.</p>
