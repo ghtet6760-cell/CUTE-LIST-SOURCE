@@ -70,11 +70,13 @@ export default function App() {
   const [postMediaUrl, setPostMediaUrl] = useState('');
   const [postMediaUrls, setPostMediaUrls] = useState({});
   const [profilePhoto, setProfilePhoto] = useState(() => read('cute_profile_photo', ''));
+  const [profileCover, setProfileCover] = useState(() => read('cute_profile_cover', ''));
   const postMediaRef = useRef(null);
   const photoCaptureRef = useRef(null);
   const videoCaptureRef = useRef(null);
   const avatarRef = useRef(null);
   const avatarCameraRef = useRef(null);
+  const coverRef = useRef(null);
   const [videos, setVideos] = useState([]);
   const [videoBusy, setVideoBusy] = useState(false);
   const [activeVideo, setActiveVideo] = useState(null);
@@ -793,8 +795,45 @@ export default function App() {
       const data = canvas.toDataURL('image/jpeg', 0.72);
       if (data.length > 180000) return notify('Photo is too large; choose a smaller image');
       setProfilePhoto(data); save('cute_profile_photo', data); notify('Profile photo saved on this device');
-      try { await setDoc(doc(db, 'publicProfiles', user.uid), { photoURL: data }, { merge: true }); } catch (e) { console.warn('Profile photo cloud sync unavailable', e); notify('Photo saved locally; online sync is blocked by Firebase rules'); }
+      try { await setDoc(doc(db, 'publicProfiles', user.uid), { uid: user.uid, photoURL: data }, { merge: true }); } catch (e) { console.warn('Profile photo cloud sync unavailable', e); notify('Photo saved locally; online sync is blocked by Firebase rules'); }
     } catch (e) { console.error(e); notify('Could not load this photo'); }
+  }
+
+  async function chooseProfileCover(file) {
+    if (!file || !file.type.startsWith('image/')) return notify('Choose an image');
+    try {
+      const img = new Image();
+      const temp = URL.createObjectURL(file);
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = temp;
+      });
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(temp);
+      const data = canvas.toDataURL('image/jpeg', 0.68);
+      if (data.length > 450000) return notify('Cover image is too large');
+      setProfileCover(data);
+      save('cute_profile_cover', data);
+      try {
+        await setDoc(doc(db, 'publicProfiles', user.uid), {
+          uid: user.uid,
+          coverURL: data,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        notify('Cover photo saved and synced');
+      } catch (error) {
+        console.warn('Cover sync unavailable:', error);
+        notify('Cover photo saved on this device; cloud sync unavailable');
+      }
+    } catch (error) {
+      console.error(error);
+      notify('Could not load cover photo');
+    }
   }
 
   async function saveAccountSettings() {
@@ -1544,7 +1583,12 @@ export default function App() {
         {posts.filter(x=>x.ownerUid===viewedProfile.uid).length===0 && <div className="panel muted">No posts yet.</div>}
       </>}
 
-      {page === 'Profile' && <><h1>Your <span>Profile</span></h1><div className="profile"><button className="bigavatar profile-photo-button" onClick={() => avatarRef.current?.click()}>{profilePhoto ? <img src={profilePhoto} alt="Profile"/> : "PV"}<span>EDIT PHOTO</span></button><input ref={avatarRef} type="file" accept="image/*" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><input ref={avatarCameraRef} type="file" accept="image/*" capture="user" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><div className="profile-photo-actions"><button className="secondary" onClick={()=>avatarRef.current?.click()}>Gallery</button><button className="secondary" onClick={()=>avatarCameraRef.current?.click()}>Take Photo</button></div><h2>{user.displayName || "CUTE USER"}</h2><p className="muted">{user.email}</p><div className="stats"><div><b>{posts.length}</b><small>Posts</small></div><div><b>{friends.length}</b><small>Friends</small></div><div><b>{videos.length}</b><small>Videos</small></div></div></div><button className="secondary" onClick={() => signOut(auth)}>Sign Out</button><section className="settings-section">
+      {page === 'Profile' && <><h1>Your <span>Profile</span></h1><div className="profile">
+        <div className="profile-cover" style={profileCover ? {backgroundImage:`url(${profileCover})`} : undefined}>
+          <button className="cover-edit" onClick={() => coverRef.current?.click()}>EDIT COVER</button>
+        </div>
+        <input ref={coverRef} type="file" accept="image/*" hidden onChange={e=>{chooseProfileCover(e.target.files?.[0]);e.target.value='';}}/>
+        <button className="bigavatar profile-photo-button" onClick={() => avatarRef.current?.click()}>{profilePhoto ? <img src={profilePhoto} alt="Profile"/> : "PV"}<span>EDIT PHOTO</span></button><input ref={avatarRef} type="file" accept="image/*" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><input ref={avatarCameraRef} type="file" accept="image/*" capture="user" hidden onChange={e=>{chooseProfilePhoto(e.target.files?.[0]);e.target.value='';}}/><div className="profile-photo-actions"><button className="secondary" onClick={()=>avatarRef.current?.click()}>Gallery</button><button className="secondary" onClick={()=>avatarCameraRef.current?.click()}>Take Photo</button></div><h2>{user.displayName || "CUTE USER"}</h2><p className="muted">{user.email}</p><div className="stats"><div><b>{posts.length}</b><small>Posts</small></div><div><b>{friends.length}</b><small>Friends</small></div><div><b>{videos.length}</b><small>Videos</small></div></div></div><button className="secondary" onClick={() => signOut(auth)}>Sign Out</button><section className="settings-section">
         <div className="settings-heading">PERSONALIZE YOUR EXPERIENCE</div>
         <button className="panel settingsrow" onClick={() => openSettings('Account')}><Settings size={20}/><span><b>Account Settings</b><small>Manage your profile and display name</small></span><ChevronLeft size={18}/></button>
         <button className="panel settingsrow" onClick={() => openSettings('Appearance')}><Sparkles size={20}/><span><b>Appearance</b><small>Choose your app theme</small></span><ChevronLeft size={18}/></button>
@@ -1622,6 +1666,19 @@ export default function App() {
         {settingsModal === 'About' && <>
           <div className="about-brand"><span>💜</span><h3>CUTE LISTS</h3><small>YOUR PRIVATE SOCIAL SPACE</small></div>
           <div className="about-item"><b>Version</b><span>1.0 · Development build</span></div>
+          <div className="about-item"><b>Source</b><span>Official project repository</span></div>
+          <button className="secondary" onClick={async()=>{
+            const link='https://github.com/ghtet6760-cell/CUTE-LIST-SOURCE';
+            try { await navigator.clipboard.writeText(link); notify('Project link copied'); }
+            catch { notify('Clipboard unavailable on this device'); }
+          }}>Copy Project Link</button>
+          <button className="secondary" onClick={async()=>{
+            const link='https://github.com/ghtet6760-cell/CUTE-LIST-SOURCE';
+            try {
+              if (navigator.share) await navigator.share({title:'CUTE LISTS',text:'CUTE LISTS project',url:link});
+              else { await navigator.clipboard.writeText(link); notify('Project link copied'); }
+            } catch (error) { if (error?.name !== 'AbortError') notify('Share unavailable'); }
+          }}>Share Project Link</button>
           <div className="about-item"><b>Account</b><span>{user?.email || 'Not signed in'}</span></div>
           <p className="muted">Chat attachments and Vault media are stored locally on this device. Cross-device media sync and reliable calls may require additional backend services. Some features still need real-device testing.</p>
         </>}
